@@ -1,0 +1,10 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html { min-height: 100%; background: #f8f7f5; }
+body { margin: 0; color: #241b2b; background: #f8f7f5; font-family: Arial, Helvetica, sans-serif; }
+button, input { font: inherit; }
+::selection { background: #ead8e5; color: #3c1f39; }
