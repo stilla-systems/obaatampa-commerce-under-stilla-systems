@@ -65,7 +65,7 @@ export default function Home() {
           <div className="mt-5 flex items-center gap-3 border-t border-[#f0ebee] pt-5">
             <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#eadde7] text-xs font-bold text-plum">OC</div>
             <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">Obaatampa Cosmetics</p><p className="text-[10px] text-[#a99ba5]">Owner workspace</p></div>
-            <ChevronDown size={15} className="text-[#a99ba5}"/>
+            <ChevronDown size={15} className="text-[#a99ba5]"/>
           </div>
         </aside>
 
