@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { getSupabase } from "@/lib/supabase";
-import { Activity, Bell, Boxes, CircleHelp, Download, LayoutDashboard, LogOut, Menu, Package, Search, Settings2, ShoppingBag, Users, Warehouse, X, Plus, RefreshCw } from "lucide-react";
+import { Activity, Boxes, CircleHelp, LayoutDashboard, LogOut, Package, Search, Settings2, ShoppingBag, Users, Warehouse, X, Plus, RefreshCw, ClipboardList } from "lucide-react";
 
 type Product = { id:string; product_name:string; variant_name:string|null; sku:string|null; barcode:string|null; unit:string; selling_price:number; reorder_level:number; data_status:string; inventory_balances?:{quantity:number}[] };
 type Workspace = { id:string; business_name:string };
+type Movement = { id:string; movement_type:string; quantity_change:number; notes:string|null; reference:string|null; created_at:string; products?:{product_name:string}|null };
 
 const nav = [
   {label:"Overview",icon:LayoutDashboard},
@@ -31,6 +32,9 @@ export default function Home(){
   const [notice,setNotice]=useState("");
   const [loading,setLoading]=useState(true);
   const [showAdd,setShowAdd]=useState(false);
+  const [showAdjust,setShowAdjust]=useState(false);
+  const [movements,setMovements]=useState<Movement[]>([]);
+  const [adjustForm,setAdjustForm]=useState({product_id:"",quantity_change:"",movement_type:"adjustment",notes:""});
   const [form,setForm]=useState({product_name:"",sku:"",unit:"pcs",selling_price:"",quantity:"",reorder_level:""});
   const supabase=useMemo(()=>{try{return getSupabase()}catch{return null}},[]);
 
@@ -78,18 +82,20 @@ export default function Home(){
     else if(authMode==="signup"&&!result.data.session)setNotice("Check your email to confirm your account, then sign in.");
     setBusy(false);
   }
+  async function refreshProducts(){if(!supabase||!workspace)return;const {data:rows}=await supabase.from("products").select("id,product_name,variant_name,sku,barcode,unit,selling_price,reorder_level,data_status,inventory_balances(quantity)").eq("workspace_id",workspace.id).order("product_name");setProducts((rows||[]) as Product[]);}
+  async function refreshMovements(){if(!supabase||!workspace)return;const {data,error}=await supabase.from("inventory_movements").select("id,movement_type,quantity_change,notes,reference,created_at,products(product_name)").eq("workspace_id",workspace.id).order("created_at",{ascending:false}).limit(12);if(error)setNotice(error.message);else setMovements((data||[]) as unknown as Movement[]);}
+  async function applyAdjustment(e:React.FormEvent){e.preventDefault();if(!supabase||!workspace)return;const delta=Number(adjustForm.quantity_change);if(!adjustForm.product_id||!Number.isFinite(delta)||delta===0){setNotice("Choose a product and enter a non-zero quantity change.");return;}setBusy(true);setNotice("");const {error}=await supabase.rpc("apply_inventory_movement",{p_workspace_id:workspace.id,p_product_id:adjustForm.product_id,p_quantity_change:delta,p_movement_type:adjustForm.movement_type,p_notes:adjustForm.notes||null,p_reference:null});if(error){setNotice(error.message);setBusy(false);return;}setNotice("Stock updated and movement recorded.");setShowAdjust(false);setAdjustForm({product_id:"",quantity_change:"",movement_type:"adjustment",notes:""});await refreshProducts();await refreshMovements();setBusy(false);}
+  useEffect(()=>{if(active==="Inventory"&&workspace){refreshMovements();}},[active,workspace]);
+
   async function addProduct(e:React.FormEvent){
     e.preventDefault();if(!supabase||!workspace)return;setBusy(true);setNotice("");
     const {data,error}=await supabase.from("products").insert({workspace_id:workspace.id,product_name:form.product_name.trim(),sku:form.sku.trim()||null,unit:form.unit,selling_price:Number(form.selling_price||0),reorder_level:Number(form.reorder_level||0),source_system:"manual",data_status:"unverified"}).select("id").single();
     if(error){setNotice(error.message);setBusy(false);return;}
     const quantity=Number(form.quantity||0);
-    if(quantity!==0){
-      const {error:stockError}=await supabase.from("inventory_balances").insert({product_id:data.id,workspace_id:workspace.id,quantity});
-      if(stockError)setNotice("Product saved, but opening quantity could not be recorded: "+stockError.message);
-      else await supabase.from("inventory_movements").insert({workspace_id:workspace.id,product_id:data.id,movement_type:"opening_balance",quantity_change:quantity,notes:"Opening quantity entered during product setup",created_by:session.user.id});
-    }
+    if(quantity>0){const {error:stockError}=await supabase.rpc("apply_inventory_movement",{p_workspace_id:workspace.id,p_product_id:data.id,p_quantity_change:quantity,p_movement_type:"opening_balance",p_notes:"Opening quantity entered during product setup",p_reference:null});if(stockError)setNotice("Product saved, but opening quantity was not recorded: "+stockError.message);}
+
     setForm({product_name:"",sku:"",unit:"pcs",selling_price:"",quantity:"",reorder_level:""});setShowAdd(false);setBusy(false);
-    const {data:rows}=await supabase.from("products").select("id,product_name,variant_name,sku,barcode,unit,selling_price,reorder_level,data_status,inventory_balances(quantity)").eq("workspace_id",workspace.id).order("product_name");setProducts((rows||[]) as Product[]);
+    await refreshProducts();
   }
 
   if(!session)return <main className="flex min-h-screen items-center justify-center bg-canvas px-5"><div className="w-full max-w-md rounded-3xl border border-[#eee8e9] bg-white p-8 shadow-soft"><div className="mb-7 flex items-center gap-3"><div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-plum text-lg font-bold text-white">M</div><div><p className="text-sm font-bold tracking-wide">MICKO-GRACO</p><p className="text-[10px] uppercase tracking-[0.22em] text-[#9a8796]">Commerce · Powered by Stilla Systems</p></div></div><h1 className="text-2xl font-semibold text-ink">{authMode==="signin"?"Welcome back":"Create your workspace access"}</h1><p className="mt-2 text-sm text-[#938792]">Sign in to securely manage your store operations.</p><form onSubmit={authenticate} className="mt-7 space-y-4"><label className="block text-xs font-semibold text-[#6e5d6b]">Email<input required type="email" value={email} onChange={e=>setEmail(e.target.value)} className="mt-2 w-full rounded-xl border border-[#e9e1e6] bg-[#fbfaf9] px-4 py-3 text-sm outline-none focus:border-[#b994ae]"/></label><label className="block text-xs font-semibold text-[#6e5d6b]">Password<input required minLength={8} type="password" value={password} onChange={e=>setPassword(e.target.value)} className="mt-2 w-full rounded-xl border border-[#e9e1e6] bg-[#fbfaf9] px-4 py-3 text-sm outline-none focus:border-[#b994ae]"/></label><button disabled={busy} className="w-full rounded-xl bg-plum px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">{busy?"Please wait…":authMode==="signin"?"Sign in":"Create account"}</button></form>{notice&&<p className="mt-4 rounded-xl bg-[#fff7ed] p-3 text-xs text-[#93663e]">{notice}</p>}<button onClick={()=>{setAuthMode(authMode==="signin"?"signup":"signin");setNotice("")}} className="mt-5 text-xs font-semibold text-plum">{authMode==="signin"?"Need access? Create an account":"Already registered? Sign in"}</button><p className="mt-8 border-t border-[#f0ebee] pt-5 text-[10px] text-[#aa9da7]">Secure business workspace · Ghana cedi (GHS)</p></div></main>;
